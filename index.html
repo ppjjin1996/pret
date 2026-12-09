@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>발표 화면 공유</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 홈 -->
+  <section id="home" class="view">
+    <div class="home-card">
+      <h1>발표 화면 공유</h1>
+      <p class="sub">설치 없이 브라우저만으로 발표 화면을 실시간으로 보여 주세요.</p>
+
+      <div class="panel">
+        <h2>발표하기</h2>
+        <input id="titleInput" type="text" maxlength="80" placeholder="발표 제목 (선택)">
+        <button id="startBtn" class="primary">화면 공유 시작</button>
+        <p class="hint">PowerPoint·PDF 창 또는 전체 화면을 고를 수 있습니다.</p>
+      </div>
+
+      <div class="divider"><span>또는</span></div>
+
+      <div class="panel">
+        <h2>시청하기</h2>
+        <div class="row">
+          <input id="codeInput" type="text" maxlength="6" placeholder="방 코드 6자리" autocomplete="off">
+          <button id="joinBtn">입장</button>
+        </div>
+        <input id="nameInput" type="text" maxlength="30" placeholder="이름 (선택)">
+      </div>
+      <p id="homeError" class="error" hidden></p>
+    </div>
+  </section>
+
+  <!-- 발표자 -->
+  <section id="presenter" class="view" hidden>
+    <header class="bar">
+      <div class="live"><span class="dot"></span>공유 중</div>
+      <div class="bar-title" id="pTitle"></div>
+      <button id="endBtn" class="danger">발표 종료</button>
+    </header>
+    <main class="presenter-main">
+      <div class="preview-wrap">
+        <video id="localVideo" autoplay muted playsinline></video>
+        <div id="pausedBadge" class="badge" hidden>일시정지됨 — 시청자에게 화면이 멈춰 보입니다</div>
+        <div id="stoppedOverlay" class="overlay" hidden>
+          <p>화면 공유가 중지되었습니다.</p>
+          <button id="reshareBtn" class="primary">화면 다시 선택</button>
+        </div>
+        <div id="reactions" class="reactions"></div>
+      </div>
+      <aside class="side">
+        <div class="code-box">
+          <div class="label">방 코드</div>
+          <div id="roomCode" class="code">------</div>
+          <button id="copyLinkBtn">시청 링크 복사</button>
+          <div id="shareUrl" class="share-url"></div>
+        </div>
+        <div class="controls">
+          <button id="switchBtn">공유 화면 바꾸기</button>
+          <button id="pauseBtn">일시정지</button>
+        </div>
+        <div class="viewers">
+          <div class="label">시청자 <span id="viewerCount">0</span>명</div>
+          <ul id="viewerList"></ul>
+        </div>
+      </aside>
+    </main>
+  </section>
+
+  <!-- 시청자 -->
+  <section id="viewer" class="view" hidden>
+    <div id="stage" class="stage">
+      <video id="remoteVideo" autoplay muted playsinline></video>
+      <div id="viewerStatus" class="overlay"><p>발표자 화면에 연결하는 중…</p></div>
+      <div class="viewer-top">
+        <span id="vTitle"></span>
+      </div>
+      <div class="viewer-controls">
+        <button id="unmuteBtn" hidden>🔊 소리 켜기</button>
+        <button class="react" data-emoji="👍">👍</button>
+        <button class="react" data-emoji="👏">👏</button>
+        <button class="react" data-emoji="❓">❓</button>
+        <button id="fsBtn">⛶ 전체 화면</button>
+        <button id="leaveBtn">나가기</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
