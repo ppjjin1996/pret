@@ -445,6 +445,7 @@ function renderSources() {
     const li = document.createElement("li");
     li.className = "source" + (active ? " active" : "");
     li.innerHTML = `<span class="src-name">${esc(label)}</span><span class="src-sub">${esc(sub)}</span>`;
+    li.title = label; // 잘린 파일명은 마우스를 올리면 전체 표시
     li.onclick = onClick;
     ul.appendChild(li);
   };
@@ -521,7 +522,10 @@ const V = {
   recvId: null,
   caps: [], // 내 캡처 (이미지 문서)
   memo: false,
-  ink: null,
+  ink: null, // 발표 화면 쪽 메모
+  side: null, // 나란히 보기로 연 자료 {kind:'doc'|'cap', id, page}
+  inkSide: null, // 나란히 보기 쪽 메모
+  active: "main", // 펜·글 메모·키보드·휠이 적용될 쪽 ('main' | 'side')
 };
 
 async function joinRoom(code) {
@@ -547,7 +551,7 @@ async function joinRoom(code) {
   setViewerStatus("입장했습니다. 발표자 화면을 불러오는 중…");
   startIdleTimer();
   loadCaptures();
-  new ResizeObserver(debounce(renderViewer, 150)).observe($("stage"));
+  new ResizeObserver(debounce(renderViewer, 150)).observe($("viewArea"));
 
   V.offerTimer = setTimeout(() => {
     if (!V.pc && !V.ended) setViewerStatus("발표자 응답을 기다리는 중입니다. 발표자 화면이 켜져 있는지 확인해 주세요.");
@@ -587,7 +591,12 @@ function createViewerPeer() {
     const stream = e.streams[0] || (video.srcObject instanceof MediaStream ? video.srcObject : new MediaStream());
     if (!e.streams[0]) stream.addTrack(e.track);
     if (video.srcObject !== stream) video.srcObject = stream;
-    if (e.track.kind === "audio") $("unmuteBtn").hidden = false;
+    // 소리 자리는 늘 만들어 두므로, 실제 소리가 들어올 때만 '소리 켜기' 표시
+    if (e.track.kind === "audio") {
+      const showUnmute = () => $("remoteVideo").muted && ($("unmuteBtn").hidden = false);
+      e.track.addEventListener("unmute", showUnmute);
+      if (!e.track.muted) showUnmute();
+    }
     video.play().catch(() => {});
   };
   pc.ondatachannel = (e) => {
@@ -621,7 +630,14 @@ function onCtrl(m) {
     V.presenterView = m.view;
     V.allowFree = m.allowFree;
     setTitle(m.title);
-    if (!V.allowFree) V.follow = true;
+    if (!V.allowFree) {
+      V.follow = true;
+      if (V.side) {
+        V.side = null;
+        setActive("main");
+        toast("발표자가 화면을 고정해 나란히 보기를 닫았습니다");
+      }
+    }
     if (V.follow) V.view = m.view;
     renderViewer();
   } else if (m.type === "force") {
@@ -679,6 +695,10 @@ const pageKey = (d, page) => `${docKey(d)}#${page}`;
 const sameView = (a, b) => a.kind === b.kind && a.id === b.id && a.page === b.page;
 
 async function renderViewer() {
+  await Promise.all([renderMain(), renderSide()]);
+}
+
+async function renderMain() {
   const v = V.view;
   const isPage = v.kind === "doc" || v.kind === "cap";
   const d = viewDoc(v);
@@ -711,19 +731,98 @@ async function renderViewer() {
   }
 
   // 메모 도구는 페이지(자료·캡처)를 볼 때만
-  if (V.memo && !(isPage && d)) setMemo(false);
+  if (V.memo && !(isPage && d) && !V.side) setMemo(false);
   $("memoBtn").classList.toggle("on", V.memo);
 
-  if (!(isPage && d)) return;
-  const stage = $("stage");
-  const size = await renderPage(d, v.page, $("vDocCanvas"), stage.clientWidth - 16, stage.clientHeight - 16);
+  if (!(isPage && d)) {
+    V.ink.key = null;
+    return;
+  }
+  const pane = $("mainPane");
+  const size = await renderPage(d, v.page, $("vDocCanvas"), pane.clientWidth - 16, pane.clientHeight - 12);
   if (!size || !sameView(v, V.view)) return;
   V.ink.resize(size.cssW, size.cssH);
   const key = pageKey(d, v.page);
   if (V.ink.key !== key) {
     await V.ink.load(key);
-    $("noteText").value = (await memoStore.get("note:" + key)) || "";
+    if (V.active === "main") loadNote();
   }
+}
+
+/* ── 나란히 보기 (자료 두 개 동시에) ── */
+
+async function renderSide() {
+  const s = V.side;
+  const d = s && viewDoc(s);
+  $("sidePane").hidden = !d;
+  $("viewArea").classList.toggle("split", !!d);
+  if (!d) {
+    V.inkSide.key = null;
+    if (V.active === "side") setActive("main");
+    return;
+  }
+  $("sideName").textContent = d.name;
+  $("sideName").title = d.name;
+  $("sPage").textContent = `${s.page} / ${d.pages}`;
+  $("sPrev").disabled = s.page <= 1;
+  $("sNext").disabled = s.page >= d.pages;
+  $("sPrev").parentElement.hidden = d.pages <= 1;
+  const body = $("sideBody");
+  const size = await renderPage(d, s.page, $("sDocCanvas"), body.clientWidth - 16, body.clientHeight - 12);
+  if (!size || V.side !== s) return;
+  V.inkSide.resize(size.cssW, size.cssH);
+  const key = pageKey(d, s.page);
+  if (V.inkSide.key !== key) {
+    await V.inkSide.load(key);
+    if (V.active === "side") loadNote();
+  }
+}
+
+function openSide(v) {
+  if (!V.allowFree) {
+    toast("발표자가 자유 보기를 막아 두었습니다");
+    return false;
+  }
+  V.side = v;
+  setActive("side");
+  renderViewer();
+  return true;
+}
+
+function closeSide() {
+  V.side = null;
+  setActive("main");
+  renderViewer();
+}
+
+function sidePage(delta) {
+  const s = V.side;
+  const d = s && viewDoc(s);
+  if (!d) return;
+  const page = Math.min(Math.max(1, s.page + delta), d.pages);
+  if (page === s.page) return;
+  V.side = { ...s, page };
+  renderSide();
+}
+
+// 펜·글 메모·키보드·마우스 휠이 적용될 쪽을 고른다 (나란히 보기일 때만 의미 있음)
+function setActive(which) {
+  if (which === "side" && !V.side) which = "main";
+  const changed = V.active !== which;
+  V.active = which;
+  $("mainPane").classList.toggle("active", which === "main");
+  $("sidePane").classList.toggle("active", which === "side");
+  if (changed) loadNote();
+}
+
+const activeInk = () => (V.active === "side" && V.side ? V.inkSide : V.ink);
+const activeView = () => (V.active === "side" && V.side ? V.side : V.view);
+const turnActivePage = (delta) => (V.active === "side" && V.side ? sidePage(delta) : viewerPage(delta));
+
+async function loadNote() {
+  const key = activeInk().key;
+  $("noteText").value = key ? (await memoStore.get("note:" + key)) || "" : "";
+  $("noteText").disabled = !key;
 }
 
 // 시청자가 직접 페이지·자료를 바꾸려 할 때
@@ -764,8 +863,9 @@ function renderDocList() {
     const li = document.createElement("li");
     if (d) {
       li.innerHTML = `<div class="d-name">${esc(d.name)}</div><div class="d-sub">${d.pages}쪽 · ${fmtSize(d.size)}</div>
-        <div class="d-actions"><button class="small" data-act="open">열기</button><button class="small" data-act="down">내려받기</button></div>`;
+        <div class="d-actions"><button class="small" data-act="open">열기</button><button class="small" data-act="side">옆에 열기</button><button class="small" data-act="down">내려받기</button></div>`;
       li.querySelector('[data-act="open"]').onclick = () => openFromList({ kind: "doc", id, page: d.lastPage || 1 });
+      li.querySelector('[data-act="side"]').onclick = () => openSideFromList({ kind: "doc", id, page: 1 });
       li.querySelector('[data-act="down"]').onclick = () => downloadBlob(new Blob([d.buf], { type: d.mime }), d.name);
     } else {
       li.innerHTML = `<div class="d-name">${esc(inc.meta.name)}</div><div class="d-sub">받는 중… ${Math.floor((inc.got / inc.meta.size) * 100)}%</div>`;
@@ -781,8 +881,9 @@ function renderDocList() {
   for (const c of V.caps) {
     const li = document.createElement("li");
     li.innerHTML = `<div class="d-name">${esc(c.name)}</div>
-      <div class="d-actions"><button class="small" data-act="open">열기</button><button class="small" data-act="del">삭제</button></div>`;
+      <div class="d-actions"><button class="small" data-act="open">열기</button><button class="small" data-act="side">옆에 열기</button><button class="small" data-act="del">삭제</button></div>`;
     li.querySelector('[data-act="open"]').onclick = () => openFromList({ kind: "cap", id: c.id, page: 1 });
+    li.querySelector('[data-act="side"]').onclick = () => openSideFromList({ kind: "cap", id: c.id, page: 1 });
     li.querySelector('[data-act="del"]').onclick = () => deleteCapture(c);
     cl.appendChild(li);
   }
@@ -793,11 +894,16 @@ function openFromList(v) {
   if (goFree(v)) $("docPanel").hidden = true;
 }
 
+function openSideFromList(v) {
+  if (openSide(v)) $("docPanel").hidden = true;
+}
+
 /* ── 메모 ── */
 
 function setMemo(on) {
   V.memo = on;
   V.ink.setEnabled(on);
+  V.inkSide.setEnabled(on);
   $("inkBar").hidden = !on;
   if (!on) $("notePanel").hidden = true;
   $("memoBtn").classList.toggle("on", on);
@@ -807,6 +913,7 @@ function setMemo(on) {
 async function onMemoButton() {
   if (V.memo) return setMemo(false);
   const v = V.view;
+  if (V.side && (v.kind !== "screen" || V.active === "side")) return setMemo(true);
   if (v.kind === "screen") return captureForMemo();
   if (viewDoc(v)) return setMemo(true);
   toast("메모할 화면이 아직 없습니다");
@@ -829,9 +936,9 @@ async function captureForMemo() {
   V.caps.push(doc);
   memoStore.set(`cap:${V.room}:${doc.id}`, { id: doc.id, name, buf });
   renderDocList();
-  if (goFree({ kind: "cap", id: doc.id, page: 1 })) {
+  if (V.allowFree && openSide({ kind: "cap", id: doc.id, page: 1 })) {
     setMemo(true);
-    toast("현재 화면을 캡처했습니다. 그 위에 메모하세요");
+    toast("현재 화면을 캡처해 옆에 열었습니다. 그 위에 메모하세요");
   } else {
     toast("캡처를 저장했습니다 (📄 자료 > 내 캡처)");
   }
@@ -858,16 +965,19 @@ async function deleteCapture(c) {
   await memoStore.del(`cap:${V.room}:${c.id}`);
   await memoStore.del("ink:" + pageKey(c, 1));
   await memoStore.del("note:" + pageKey(c, 1));
+  if (V.side?.kind === "cap" && V.side.id === c.id) closeSide();
   if (V.view.kind === "cap" && V.view.id === c.id) backToPresenter();
   renderDocList();
 }
 
 // 페이지 + 손글씨 (+ 글 메모)를 한 장의 이미지로 저장
 async function saveMemoPng() {
-  const d = viewDoc(V.view);
-  if (!d) return;
-  const page = $("vDocCanvas");
-  const ink = $("inkCanvas");
+  const side = V.active === "side" && V.side;
+  const view = activeView();
+  const d = viewDoc(view);
+  if (!d) return toast("저장할 자료 페이지가 없습니다");
+  const page = $(side ? "sDocCanvas" : "vDocCanvas");
+  const ink = $(side ? "sInkCanvas" : "inkCanvas");
   const note = $("noteText").value.trim();
   const noteH = note ? Math.round(page.width * 0.04) * (note.split("\n").length + 1) + 40 : 0;
   const out = document.createElement("canvas");
@@ -886,11 +996,12 @@ async function saveMemoPng() {
   }
   const blob = await new Promise((ok) => out.toBlob(ok, "image/png"));
   const base = d.name.replace(/\.[^.]+$/, "");
-  downloadBlob(blob, `${base}${d.pages > 1 ? `-${V.view.page}쪽` : ""}-메모.png`);
+  downloadBlob(blob, `${base}${d.pages > 1 ? `-${view.page}쪽` : ""}-메모.png`);
 }
 
 const saveNote = debounce(() => {
-  if (V.ink.key) memoStore.set("note:" + V.ink.key, $("noteText").value);
+  const key = activeInk().key;
+  if (key) memoStore.set("note:" + key, $("noteText").value);
 }, 400);
 
 /* ── 기타 ── */
@@ -982,7 +1093,7 @@ function enableSwipe(el, onSwipe) {
   let x0 = null;
   let y0 = null;
   el.addEventListener("pointerdown", (e) => {
-    if (V.memo) return;
+    if (V.memo || e.pointerType === "pen") return; // 펜은 넘기기에 쓰지 않음
     x0 = e.clientX;
     y0 = e.clientY;
   });
@@ -993,6 +1104,39 @@ function enableSwipe(el, onSwipe) {
     x0 = null;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) onSwipe(dx < 0 ? 1 : -1);
   });
+}
+
+// 마우스 휠로 페이지 넘기기. 한 번 굴리는 동작(연속된 휠 이벤트 묶음)에 한 쪽만 넘어간다.
+// 터치패드의 관성 스크롤로 여러 쪽이 한꺼번에 넘어가지 않도록, 휠이 멈추거나 0.6초가 지나야 다음 쪽으로.
+function enableWheel(el, onTurn) {
+  let acc = 0;
+  let locked = false;
+  let lockedAt = 0;
+  let idle;
+  el.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey) return; // Ctrl+휠(확대·축소)은 그대로
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1; // 줄·쪽 단위 휠 보정
+      const dy = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY * unit : 0;
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        locked = false;
+        acc = 0;
+      }, 200);
+      if (locked && performance.now() - lockedAt < 600) return;
+      locked = false;
+      acc += dy;
+      if (Math.abs(acc) >= 50) {
+        onTurn(acc > 0 ? 1 : -1);
+        acc = 0;
+        locked = true;
+        lockedAt = performance.now();
+      }
+    },
+    { passive: false }
+  );
 }
 
 /* ───────────────────────── 공통 / 이벤트 ───────────────────────── */
@@ -1052,14 +1196,21 @@ document.addEventListener("keydown", (e) => {
   if (!$("presenter").hidden && P.view.kind === "doc") {
     e.preventDefault();
     gotoPage(next ? 1 : -1);
-  } else if (!$("viewer").hidden && viewDoc(V.view)) {
+  } else if (!$("viewer").hidden && viewDoc(activeView())) {
     e.preventDefault();
-    viewerPage(next ? 1 : -1);
+    turnActivePage(next ? 1 : -1);
   }
 });
 
 // 시청자
 V.ink = new Ink($("inkCanvas"));
+V.inkSide = new Ink($("sInkCanvas"));
+$("sPrev").onclick = () => sidePage(-1);
+$("sNext").onclick = () => sidePage(1);
+$("sideClose").onclick = closeSide;
+// 누른(펜을 댄) 쪽이 메모·키보드·휠 대상이 된다
+$("mainPane").addEventListener("pointerdown", () => setActive("main"), true);
+$("sidePane").addEventListener("pointerdown", () => setActive("side"), true);
 $("vPrev").onclick = () => viewerPage(-1);
 $("vNext").onclick = () => viewerPage(1);
 $("backBtn").onclick = backToPresenter;
@@ -1072,11 +1223,11 @@ $("docPanelClose").onclick = () => ($("docPanel").hidden = true);
 document.querySelectorAll("#inkBar .swatch").forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll("#inkBar .swatch").forEach((x) => x.classList.toggle("active", x === b));
-    V.ink.tool = { color: b.dataset.color, hl: !!b.dataset.hl };
+    V.ink.tool = V.inkSide.tool = { color: b.dataset.color, hl: !!b.dataset.hl };
   };
 });
-$("undoBtn").onclick = () => V.ink.undo();
-$("clearBtn").onclick = () => confirm("이 페이지의 손글씨 메모를 모두 지울까요?") && V.ink.clear();
+$("undoBtn").onclick = () => activeInk().undo();
+$("clearBtn").onclick = () => confirm("이 페이지의 손글씨 메모를 모두 지울까요?") && activeInk().clear();
 $("noteBtn").onclick = () => {
   $("notePanel").hidden = !$("notePanel").hidden;
   if (!$("notePanel").hidden) $("noteText").focus();
@@ -1085,7 +1236,6 @@ $("noteText").oninput = saveNote;
 $("savePngBtn").onclick = saveMemoPng;
 $("inkCloseBtn").onclick = () => setMemo(false);
 $("fsBtn").onclick = () => toggleFullscreen($("stage"), $("remoteVideo"));
-$("remoteVideo").ondblclick = () => toggleFullscreen($("stage"), $("remoteVideo"));
 $("leaveBtn").onclick = () => {
   leaveRoom();
   location.href = HOME_URL;
@@ -1102,6 +1252,17 @@ document.querySelectorAll(".react").forEach((b) => {
   };
 });
 enableSwipe($("vDocWrap"), viewerPage);
+enableSwipe($("sDocWrap"), sidePage);
+// PC: 마우스 휠로 페이지 넘기기
+enableWheel($("mainPane"), (d) => (setActive("main"), viewDoc(V.view) && viewerPage(d)));
+enableWheel($("sidePane"), (d) => (setActive("side"), sidePage(d)));
+enableWheel($("pStage"), gotoPage);
+// 메모 중에는 페이지 바깥에서 시작한 펜 획도 iPad의 전체 화면 해제·스크롤 제스처로 처리되지 않게
+$("stage").addEventListener(
+  "touchmove",
+  (e) => V.memo && e.cancelable && !e.target.closest(".note-panel, .doc-panel") && e.preventDefault(),
+  { passive: false }
+);
 
 window.addEventListener("beforeunload", (e) => {
   if (P.room) e.preventDefault(); // 발표 중 실수로 닫는 것 방지

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>발표 화면 공유</title>
   <!-- 파일을 고친 뒤에는 ?v= 숫자를 올려야 휴대폰에 저장된 예전 파일 대신 새 파일을 받습니다 -->
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <!-- 홈 -->
@@ -98,25 +98,44 @@
   <!-- 시청자 -->
   <section id="viewer" class="view" hidden>
     <div id="stage" class="stage">
-      <video id="remoteVideo" autoplay muted playsinline hidden></video>
-      <div id="vDocWrap" class="page-wrap" hidden>
-        <canvas id="vDocCanvas"></canvas>
-        <canvas id="inkCanvas" class="ink"></canvas>
-      </div>
-      <div id="vEmpty" class="empty" hidden></div>
-      <div id="viewerStatus" class="overlay"><p>발표자 화면에 연결하는 중…</p></div>
-
+      <!-- 위: 제목 / 가운데: 화면 / 아래: 페이지 넘기기 + 메뉴 — 서로 겹치지 않게 세로로 나눔 -->
       <div class="viewer-top">
         <span id="vTitle" class="v-title"></span>
         <span id="followBadge" class="follow-badge">● 발표 따라가는 중</span>
         <button id="backBtn" class="primary small" hidden>발표 화면으로 돌아가기</button>
       </div>
 
-      <div id="vNav" class="page-nav viewer-nav" hidden>
-        <button id="vPrev" aria-label="이전 페이지">‹</button>
-        <span id="vPage"></span>
-        <button id="vNext" aria-label="다음 페이지">›</button>
+      <div id="viewArea" class="view-area">
+        <!-- 왼쪽(세로 화면에선 위): 발표 화면 -->
+        <div id="mainPane" class="pane active">
+          <video id="remoteVideo" autoplay muted playsinline hidden></video>
+          <div id="vDocWrap" class="page-wrap" hidden>
+            <canvas id="vDocCanvas"></canvas>
+            <canvas id="inkCanvas" class="ink"></canvas>
+          </div>
+          <div id="vEmpty" class="empty" hidden></div>
+        </div>
+        <!-- 오른쪽(세로 화면에선 아래): 나란히 보기로 연 다른 자료 -->
+        <div id="sidePane" class="pane side-pane" hidden>
+          <div class="pane-head">
+            <span id="sideName" class="pane-name"></span>
+            <span class="pane-nav">
+              <button id="sPrev" class="small" aria-label="이전 페이지">‹</button>
+              <span id="sPage"></span>
+              <button id="sNext" class="small" aria-label="다음 페이지">›</button>
+            </span>
+            <button id="sideClose" class="small" title="나란히 보기 닫기">✕</button>
+          </div>
+          <div id="sideBody" class="pane-body">
+            <div id="sDocWrap" class="page-wrap">
+              <canvas id="sDocCanvas"></canvas>
+              <canvas id="sInkCanvas" class="ink"></canvas>
+            </div>
+          </div>
+        </div>
       </div>
+
+      <div id="viewerStatus" class="overlay"><p>발표자 화면에 연결하는 중…</p></div>
 
       <!-- 메모 도구 -->
       <div id="inkBar" class="ink-bar" hidden>
@@ -143,27 +162,35 @@
           <button id="docPanelClose" class="small">닫기</button>
         </div>
         <ul id="docList" class="doc-list"></ul>
+        <p class="hint panel-hint"><b>옆에 열기</b>를 누르면 발표 화면 옆에 자료를 하나 더 띄워 함께 볼 수 있습니다.</p>
         <div class="label caps-label">내 캡처 <span class="muted-s">(화면 공유 중 ✏️메모를 누르면 저장)</span></div>
         <ul id="capList" class="doc-list"></ul>
       </div>
 
-      <div class="viewer-controls">
-        <button id="unmuteBtn" hidden>🔊<span class="lbl"> 소리 켜기</span></button>
-        <button class="react" data-emoji="👍">👍</button>
-        <button class="react" data-emoji="👏">👏</button>
-        <button class="react" data-emoji="❓">❓</button>
-        <button id="memoBtn">✏️<span class="lbl"> 메모</span></button>
-        <button id="docsBtn">📄<span class="lbl"> 자료</span><span id="docCount" class="count" hidden></span></button>
-        <button id="fsBtn">⛶<span class="lbl"> 전체 화면</span></button>
-        <button id="leaveBtn">나가기</button>
+      <div class="viewer-bottom">
+        <div id="vNav" class="page-nav viewer-nav" hidden>
+          <button id="vPrev" aria-label="이전 페이지">‹</button>
+          <span id="vPage"></span>
+          <button id="vNext" aria-label="다음 페이지">›</button>
+        </div>
+        <div class="viewer-controls">
+          <button id="unmuteBtn" hidden>🔊<span class="lbl"> 소리 켜기</span></button>
+          <button class="react" data-emoji="👍">👍</button>
+          <button class="react" data-emoji="👏">👏</button>
+          <button class="react" data-emoji="❓">❓</button>
+          <button id="memoBtn">✏️<span class="lbl"> 메모</span></button>
+          <button id="docsBtn">📄<span class="lbl"> 자료</span><span id="docCount" class="count" hidden></span></button>
+          <button id="fsBtn">⛶<span class="lbl"> 전체 화면</span></button>
+          <button id="leaveBtn">나가기</button>
+        </div>
       </div>
     </div>
   </section>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="config.js?v=3"></script>
-  <script src="docs.js?v=3"></script>
-  <script src="ink.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="config.js?v=5"></script>
+  <script src="docs.js?v=5"></script>
+  <script src="ink.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

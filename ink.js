@@ -68,12 +68,20 @@ class Ink {
     this.strokes = [];
     this.cur = null;
     this.tool = { color: "#e5484d", hl: false };
+    this.penSeen = false; // 애플펜슬 등 펜을 한 번이라도 쓰면 손가락·손바닥 터치는 그리기에서 제외
+    this.activeId = null;
     this.setEnabled(false);
 
     canvas.addEventListener("pointerdown", (e) => this.down(e));
     canvas.addEventListener("pointermove", (e) => this.move(e));
-    canvas.addEventListener("pointerup", () => this.up());
-    canvas.addEventListener("pointercancel", () => this.up());
+    canvas.addEventListener("pointerup", (e) => this.up(e));
+    canvas.addEventListener("pointercancel", (e) => this.up(e));
+    // iPad Safari는 touch-action만으로는 쓸어내리기(전체 화면 해제)·스크롤·확대 제스처를 다 막지 못한다.
+    // 메모 중에는 터치 이벤트의 기본 동작을 직접 막아 펜 획이 제스처로 처리되지 않게 한다.
+    const block = (e) => this.enabled && e.cancelable && e.preventDefault();
+    ["touchstart", "touchmove", "touchend", "gesturestart", "gesturechange"].forEach((t) =>
+      canvas.addEventListener(t, block, { passive: false })
+    );
   }
 
   setEnabled(on) {
@@ -109,19 +117,29 @@ class Ink {
   down(e) {
     if (!this.enabled || !this.key) return;
     e.preventDefault();
-    this.c.setPointerCapture(e.pointerId);
+    if (e.pointerType === "pen") this.penSeen = true;
+    if (this.penSeen && e.pointerType === "touch") return; // 펜 사용 중 손바닥·손가락 무시
+    if (this.cur) return; // 이미 다른 포인터로 그리는 중
+    this.activeId = e.pointerId;
+    try {
+      this.c.setPointerCapture(e.pointerId);
+    } catch {}
     this.cur = { color: this.tool.color, hl: this.tool.hl, w: this.tool.hl ? 0.022 : 0.004, pts: [this.point(e)] };
     this.redraw();
   }
 
   move(e) {
-    if (!this.cur) return;
-    this.cur.pts.push(this.point(e));
+    if (!this.cur || e.pointerId !== this.activeId) return;
+    e.preventDefault();
+    // 펜슬은 화면 갱신보다 촘촘하게 위치를 보내므로 묶인 이벤트까지 모두 써서 선을 매끄럽게
+    const evs = e.getCoalescedEvents?.() || [];
+    for (const ev of evs.length ? evs : [e]) this.cur.pts.push(this.point(ev));
     this.redraw();
   }
 
-  up() {
-    if (!this.cur) return;
+  up(e) {
+    if (!this.cur || (e && e.pointerId !== this.activeId)) return;
+    this.activeId = null;
     if (this.cur.pts.length === 1) this.cur.pts.push(this.cur.pts[0]); // 점 찍기
     this.strokes.push(this.cur);
     this.cur = null;
