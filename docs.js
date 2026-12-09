@@ -46,7 +46,7 @@ const renderTokens = new WeakMap();
 
 // 문서의 n쪽을 boxW×boxH 안에 꽉 차게(비율 유지) 그린다. 화면 배율에 맞춰 고해상도로 그림.
 // 결과 { cssW, cssH } — 더 새로운 렌더링이 시작돼 취소되면 null
-async function renderPage(doc, n, canvas, boxW, boxH) {
+async function renderPage(doc, n, canvas, boxW, boxH, zoom = 1) {
   const token = {};
   renderTokens.set(canvas, token);
 
@@ -63,8 +63,8 @@ async function renderPage(doc, n, canvas, boxW, boxH) {
   const s = Math.min(boxW / w, boxH / h);
   const cssW = Math.max(1, Math.floor(w * s));
   const cssH = Math.max(1, Math.floor(h * s));
-  // 휴대폰에서 손가락으로 확대해도 선명하도록 최소 2배, 단 메모리 한도(약 1,600만 화소) 안에서
-  let q = Math.max(window.devicePixelRatio || 1, 2);
+  // 손가락으로 확대해도 선명하도록 최소 2배(확대 중이면 확대 배율만큼 더), 단 메모리 한도(약 1,600만 화소) 안에서
+  let q = Math.max((window.devicePixelRatio || 1) * zoom, 2);
   if (cssW * cssH * q * q > 16e6) q = Math.sqrt(16e6 / (cssW * cssH));
 
   const tmp = document.createElement("canvas");

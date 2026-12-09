@@ -124,6 +124,7 @@ class Ink {
     try {
       this.c.setPointerCapture(e.pointerId);
     } catch {}
+    this.curType = e.pointerType;
     this.cur = { color: this.tool.color, hl: this.tool.hl, w: this.tool.hl ? 0.022 : 0.004, pts: [this.point(e)] };
     this.redraw();
   }
@@ -144,6 +145,14 @@ class Ink {
     this.strokes.push(this.cur);
     this.cur = null;
     this.save();
+  }
+
+  // 손가락으로 그리던 중 두 번째 손가락이 닿으면(확대 제스처) 그리던 획을 버린다
+  cancelTouch() {
+    if (!this.cur || this.curType !== "touch") return;
+    this.cur = null;
+    this.activeId = null;
+    this.redraw();
   }
 
   undo() {

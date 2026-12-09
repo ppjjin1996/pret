@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>발표 화면 공유</title>
   <!-- 파일을 고친 뒤에는 ?v= 숫자를 올려야 휴대폰에 저장된 예전 파일 대신 새 파일을 받습니다 -->
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <!-- 홈 -->
@@ -108,12 +108,17 @@
       <div id="viewArea" class="view-area">
         <!-- 왼쪽(세로 화면에선 위): 발표 화면 -->
         <div id="mainPane" class="pane active">
-          <video id="remoteVideo" autoplay muted playsinline hidden></video>
-          <div id="vDocWrap" class="page-wrap" hidden>
+          <video id="remoteVideo" class="zoomable" autoplay muted playsinline hidden></video>
+          <div id="vDocWrap" class="page-wrap zoomable" hidden>
             <canvas id="vDocCanvas"></canvas>
             <canvas id="inkCanvas" class="ink"></canvas>
           </div>
           <div id="vEmpty" class="empty" hidden></div>
+          <!-- 휴대폰·태블릿·꽉 찬 화면: 페이지 넘기기를 화면 안쪽 양옆에 -->
+          <button id="ePrev" class="edge-nav prev" aria-label="이전 페이지" hidden>‹</button>
+          <button id="eNext" class="edge-nav next" aria-label="다음 페이지" hidden>›</button>
+          <div id="ePage" class="page-chip" hidden></div>
+          <button class="zoom-reset small" hidden>원래 크기</button>
         </div>
         <!-- 오른쪽(세로 화면에선 아래): 나란히 보기로 연 다른 자료 -->
         <div id="sidePane" class="pane side-pane" hidden>
@@ -127,11 +132,12 @@
             <button id="sideClose" class="small" title="나란히 보기 닫기">✕</button>
           </div>
           <div id="sideBody" class="pane-body">
-            <div id="sDocWrap" class="page-wrap">
+            <div id="sDocWrap" class="page-wrap zoomable">
               <canvas id="sDocCanvas"></canvas>
               <canvas id="sInkCanvas" class="ink"></canvas>
             </div>
           </div>
+          <button class="zoom-reset small" hidden>원래 크기</button>
         </div>
       </div>
 
@@ -173,24 +179,34 @@
           <span id="vPage"></span>
           <button id="vNext" aria-label="다음 페이지">›</button>
         </div>
-        <div class="viewer-controls">
+        <!-- PC에선 여기(아래 줄)에, 휴대폰·태블릿·꽉 찬 화면에선 메뉴 버튼(☰) 목록으로 옮겨진다 -->
+        <div id="viewerControls" class="viewer-controls">
           <button id="unmuteBtn" hidden>🔊<span class="lbl"> 소리 켜기</span></button>
-          <button class="react" data-emoji="👍">👍</button>
-          <button class="react" data-emoji="👏">👏</button>
-          <button class="react" data-emoji="❓">❓</button>
+          <div class="react-row">
+            <button class="react" data-emoji="👍">👍</button>
+            <button class="react" data-emoji="👏">👏</button>
+            <button class="react" data-emoji="❓">❓</button>
+          </div>
           <button id="memoBtn">✏️<span class="lbl"> 메모</span></button>
           <button id="docsBtn">📄<span class="lbl"> 자료</span><span id="docCount" class="count" hidden></span></button>
-          <button id="fsBtn">⛶<span class="lbl"> 전체 화면</span></button>
+          <button id="fsBtn">⛶<span class="lbl"> 꽉 찬 화면</span></button>
+          <button id="menuSideBtn" class="menu-only">⇆<span class="lbl"> 메뉴를 왼쪽으로</span></button>
           <button id="leaveBtn">나가기</button>
         </div>
       </div>
+
+      <!-- 메뉴 버튼: 누르면 추가 기능이 목록으로 펼쳐진다 (왼쪽·오른쪽 선택 가능) -->
+      <div id="menuWrap" class="menu-wrap" hidden>
+        <button id="menuBtn" class="menu-btn" aria-label="메뉴 열기" aria-expanded="false">☰</button>
+      </div>
+      <button id="fullExit" class="full-exit small">✕<span class="lbl"> 꽉 찬 화면 끝내기</span></button>
     </div>
   </section>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="config.js?v=5"></script>
-  <script src="docs.js?v=5"></script>
-  <script src="ink.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="config.js?v=6"></script>
+  <script src="docs.js?v=6"></script>
+  <script src="ink.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

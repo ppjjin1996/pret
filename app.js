@@ -522,6 +522,7 @@ const V = {
   recvId: null,
   caps: [], // 내 캡처 (이미지 문서)
   memo: false,
+  full: false, // 꽉 찬 화면
   ink: null, // 발표 화면 쪽 메모
   side: null, // 나란히 보기로 연 자료 {kind:'doc'|'cap', id, page}
   inkSide: null, // 나란히 보기 쪽 메모
@@ -593,7 +594,7 @@ function createViewerPeer() {
     if (video.srcObject !== stream) video.srcObject = stream;
     // 소리 자리는 늘 만들어 두므로, 실제 소리가 들어올 때만 '소리 켜기' 표시
     if (e.track.kind === "audio") {
-      const showUnmute = () => $("remoteVideo").muted && ($("unmuteBtn").hidden = false);
+      const showUnmute = () => $("remoteVideo").muted && (($("unmuteBtn").hidden = false), $("menuBtn").classList.add("dot"));
       e.track.addEventListener("unmute", showUnmute);
       if (!e.track.muted) showUnmute();
     }
@@ -722,13 +723,16 @@ async function renderMain() {
       "발표 화면으로 돌아가기" + (pv.kind === "doc" && pd ? ` (${pv.page}쪽)` : pv.kind === "screen" ? " (화면 공유)" : "");
   }
 
-  // 페이지 넘기기
-  $("vNav").hidden = !(isPage && d && d.pages > 1);
+  // 페이지 넘기기 (아래 줄 버튼 + 화면 안쪽 양옆 버튼)
+  const multi = !!(isPage && d && d.pages > 1);
+  $("vNav").hidden = $("ePrev").hidden = $("eNext").hidden = $("ePage").hidden = !multi;
   if (isPage && d) {
-    $("vPage").textContent = `${v.page} / ${d.pages}`;
-    $("vPrev").disabled = v.page <= 1;
-    $("vNext").disabled = v.page >= d.pages;
+    $("vPage").textContent = $("ePage").textContent = `${v.page} / ${d.pages}`;
+    $("vPrev").disabled = $("ePrev").disabled = v.page <= 1;
+    $("vNext").disabled = $("eNext").disabled = v.page >= d.pages;
   }
+  const pane = $("mainPane");
+  syncZoom(pane, v.kind === "screen" ? "screen" : isPage && d ? pageKey(d, v.page) : "none");
 
   // 메모 도구는 페이지(자료·캡처)를 볼 때만
   if (V.memo && !(isPage && d) && !V.side) setMemo(false);
@@ -738,8 +742,8 @@ async function renderMain() {
     V.ink.key = null;
     return;
   }
-  const pane = $("mainPane");
-  const size = await renderPage(d, v.page, $("vDocCanvas"), pane.clientWidth - 16, pane.clientHeight - 12);
+  const m = V.full ? 0 : 16;
+  const size = await renderPage(d, v.page, $("vDocCanvas"), pane.clientWidth - m, pane.clientHeight - m * 0.75, zoomOf(pane).s);
   if (!size || !sameView(v, V.view)) return;
   V.ink.resize(size.cssW, size.cssH);
   const key = pageKey(d, v.page);
@@ -768,7 +772,9 @@ async function renderSide() {
   $("sNext").disabled = s.page >= d.pages;
   $("sPrev").parentElement.hidden = d.pages <= 1;
   const body = $("sideBody");
-  const size = await renderPage(d, s.page, $("sDocCanvas"), body.clientWidth - 16, body.clientHeight - 12);
+  syncZoom($("sidePane"), pageKey(d, s.page));
+  const m = V.full ? 0 : 16;
+  const size = await renderPage(d, s.page, $("sDocCanvas"), body.clientWidth - m, body.clientHeight - m * 0.75, zoomOf($("sidePane")).s);
   if (!size || V.side !== s) return;
   V.inkSide.resize(size.cssW, size.cssH);
   const key = pageKey(d, s.page);
@@ -1061,6 +1067,267 @@ function leaveRoom() {
   beacon("leave", { room: V.room, id: V.id });
 }
 
+/* ── 꽉 찬 화면 · 메뉴 ── */
+
+function lsGet(k) {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+function lsSet(k, v) {
+  try {
+    localStorage.setItem(k, v);
+  } catch {}
+}
+
+const isTouchUi = () => matchMedia("(pointer: coarse)").matches;
+
+// 휴대폰·태블릿이나 꽉 찬 화면이면: 추가 기능은 메뉴 버튼 목록으로, 페이지 넘기기는 화면 안쪽으로
+function updateLayout() {
+  const drawer = isTouchUi() || V.full;
+  const stage = $("stage");
+  stage.classList.toggle("inside-nav", drawer);
+  $("menuWrap").hidden = !drawer;
+  const ctl = $("viewerControls");
+  if (drawer && ctl.parentElement !== $("menuWrap")) $("menuWrap").insertBefore(ctl, $("menuBtn"));
+  const bottom = document.querySelector(".viewer-bottom");
+  if (!drawer && ctl.parentElement !== bottom) {
+    bottom.appendChild(ctl);
+    setMenu(false);
+  }
+}
+
+function setMenu(open) {
+  $("menuWrap").classList.toggle("open", open);
+  $("menuBtn").setAttribute("aria-expanded", open);
+  $("menuBtn").textContent = open ? "✕" : "☰";
+}
+
+function setMenuSide(left) {
+  $("stage").classList.toggle("menu-left", left);
+  $("menuSideBtn").querySelector(".lbl").textContent = left ? " 메뉴를 오른쪽으로" : " 메뉴를 왼쪽으로";
+  lsSet("menuSide", left ? "left" : "right");
+}
+
+// 꽉 찬 화면: 제목 줄·아래 줄을 없애 자료가 화면 전체를 쓰게 한다.
+// 브라우저 전체 화면도 함께 요청하되(PC·안드로이드·iPad), 지원하지 않는 iPhone에서도 화면 배치는 꽉 차게 바뀐다.
+function setFull(on) {
+  V.full = on;
+  $("stage").classList.toggle("full", on);
+  $("fsBtn").querySelector(".lbl").textContent = on ? " 꽉 찬 화면 끝내기" : " 꽉 찬 화면";
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  const el = $("stage");
+  if (on && !fsEl) {
+    try {
+      const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
+      r?.catch?.(() => {});
+    } catch {}
+  } else if (!on && fsEl) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  }
+  setMenu(false);
+  updateLayout();
+  resetZoom($("mainPane"));
+  resetZoom($("sidePane"));
+}
+
+// PC에서 Esc로 전체 화면을 빠져나오면 꽉 찬 화면도 끝낸다.
+// 휴대폰·태블릿은 펜슬·쓸어내리기로 전체 화면만 풀릴 수 있어 꽉 찬 배치는 유지한다.
+function onFullscreenChange() {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (!fsEl && V.full && !isTouchUi()) setFull(false);
+}
+
+/* ── 확대·이동 ── */
+
+const ZOOM_MAX = 5;
+const zoomOf = (pane) => (pane._z ??= { s: 1, x: 0, y: 0 });
+const zoomTarget = (pane) => [...pane.querySelectorAll(".zoomable")].find((el) => !el.hidden);
+
+function applyZoom(pane) {
+  const z = zoomOf(pane);
+  const el = zoomTarget(pane);
+  if (el) {
+    // 확대한 내용이 화면 밖으로 너무 나가지 않게
+    const box = el.parentElement;
+    const mx = Math.max(0, (el.offsetWidth * z.s - box.clientWidth) / 2);
+    const my = Math.max(0, (el.offsetHeight * z.s - box.clientHeight) / 2);
+    z.x = Math.min(mx, Math.max(-mx, z.x));
+    z.y = Math.min(my, Math.max(-my, z.y));
+    el.style.transform = z.s > 1 ? `translate(${z.x}px, ${z.y}px) scale(${z.s})` : "";
+  }
+  pane.querySelector(".zoom-reset").hidden = z.s <= 1.01;
+}
+
+function resetZoom(pane) {
+  pane._z = { s: 1, x: 0, y: 0 };
+  pane.querySelectorAll(".zoomable").forEach((el) => (el.style.transform = ""));
+  pane.querySelector(".zoom-reset").hidden = true;
+}
+
+// 다른 페이지·화면으로 바뀌거나 칸 크기가 바뀌면 확대를 푼다
+function syncZoom(pane, key) {
+  const k = `${key}@${pane.clientWidth}x${pane.clientHeight}`;
+  if (pane._zkey !== k) {
+    pane._zkey = k;
+    resetZoom(pane);
+  }
+}
+
+// 화면 위 한 점(px, py)을 기준으로 배율을 s로
+function zoomAt(pane, s, px, py) {
+  const z = zoomOf(pane);
+  const el = zoomTarget(pane);
+  if (!el) return;
+  const r = el.parentElement.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  s = Math.min(ZOOM_MAX, Math.max(1, s));
+  z.x = px - cx - ((px - cx - z.x) * s) / z.s;
+  z.y = py - cy - ((py - cy - z.y) * s) / z.s;
+  z.s = s;
+  applyZoom(pane);
+}
+
+// 한 칸(발표 화면 칸·나란히 보기 칸)의 손가락·마우스 조작
+//  - 두 손가락 벌리기/오므리기: 확대·축소 (메모 중에도 가능)
+//  - 확대한 상태에서 한 손가락: 원하는 부분으로 이동
+//  - 손가락 두 번 탭: 그 자리 2.5배 확대 / 다시 두 번 탭하면 원래 크기 (펜슬 탭은 제외)
+//  - 확대하지 않은 상태에서 화면 안쪽 어디서든 좌우로 밀기: 페이지 넘기기
+//    (화면 맨 가장자리에서 시작한 밀기는 브라우저 뒤로 가기 제스처와 겹쳐 무시)
+function enableTouchView(pane, ink, onSwipe, rerender) {
+  const pts = new Map();
+  let base = null;
+  let gesture = null; // { x0, y0, multi, moved, startS }
+  let lastTap = null;
+  let sharpen;
+
+  const rebase = () => {
+    const z = zoomOf(pane);
+    const a = [...pts.values()];
+    if (a.length >= 2) {
+      base = { ...z, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, mx: (a[0].x + a[1].x) / 2, my: (a[0].y + a[1].y) / 2 };
+    } else if (a.length === 1) {
+      base = { ...z, d: 0, mx: a[0].x, my: a[0].y };
+    } else base = null;
+  };
+  const afterZoom = () => {
+    // 확대가 끝나면 그 배율에 맞춰 다시 그려 글자를 선명하게
+    clearTimeout(sharpen);
+    sharpen = setTimeout(() => zoomTarget(pane)?.tagName !== "VIDEO" && rerender(), 250);
+  };
+
+  pane.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, .pane-head")) return;
+    if (e.pointerType === "pen") return; // 펜슬은 메모 전용
+    if (e.pointerType === "mouse") {
+      gesture = { x0: e.clientX, y0: e.clientY, multi: false, moved: false, startS: zoomOf(pane).s, mouse: true };
+      return;
+    }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) gesture = { x0: e.clientX, y0: e.clientY, multi: false, moved: false, startS: zoomOf(pane).s };
+    else if (gesture) {
+      gesture.multi = true;
+      if (V.memo) ink.cancelTouch();
+    }
+    rebase();
+  });
+
+  pane.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId) || !base) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const z = zoomOf(pane);
+    const a = [...pts.values()];
+    if (a.length >= 2) {
+      const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      const mx = (a[0].x + a[1].x) / 2;
+      const my = (a[0].y + a[1].y) / 2;
+      const el = zoomTarget(pane);
+      if (!el) return;
+      const r = el.parentElement.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const s = Math.min(ZOOM_MAX, Math.max(1, (base.s * d) / base.d));
+      // 두 손가락 사이의 내용이 손가락을 따라 움직이도록
+      z.x = mx - cx - ((base.mx - cx - base.x) * s) / base.s;
+      z.y = my - cy - ((base.my - cy - base.y) * s) / base.s;
+      z.s = s;
+      gesture && (gesture.moved = true);
+      applyZoom(pane);
+    } else if (base.s > 1 && (!V.memo || ink.penSeen)) {
+      // 확대 상태에서 한 손가락으로 끌어 이동 (손가락으로 메모 중일 땐 그리기 우선)
+      z.x = base.x + e.clientX - base.mx;
+      z.y = base.y + e.clientY - base.my;
+      if (gesture && Math.hypot(e.clientX - gesture.x0, e.clientY - gesture.y0) > 8) gesture.moved = true;
+      applyZoom(pane);
+    }
+  });
+
+  const end = (e) => {
+    const g = gesture;
+    if (e.pointerType === "mouse") {
+      gesture = null;
+      if (!g?.mouse || V.memo) return;
+      const dx = e.clientX - g.x0;
+      const dy = e.clientY - g.y0;
+      if (zoomOf(pane).s <= 1.01 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) onSwipe(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    rebase();
+    if (pts.size) return; // 아직 다른 손가락이 닿아 있음
+    gesture = null;
+    if (!g) return;
+    if (g.multi) return afterZoom();
+    const dx = e.clientX - g.x0;
+    const dy = e.clientY - g.y0;
+    const z = zoomOf(pane);
+    // 좌우로 밀어 넘기기: 확대하지 않았을 때, 메모 중이 아닐 때, 가장자리에서 시작하지 않았을 때
+    const fromEdge = g.x0 < 24 || g.x0 > window.innerWidth - 24;
+    if (e.type === "pointerup" && !V.memo && g.startS <= 1.01 && z.s <= 1.01 && !fromEdge) {
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        lastTap = null;
+        return onSwipe(dx < 0 ? 1 : -1);
+      }
+    }
+    // 두 번 탭 확대
+    if (e.type === "pointerup" && !V.memo && Math.hypot(dx, dy) < 12 && zoomTarget(pane)) {
+      const now = performance.now();
+      if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
+        lastTap = null;
+        if (z.s > 1.01) {
+          resetZoom(pane);
+          rerender();
+        } else {
+          zoomAt(pane, 2.5, e.clientX, e.clientY);
+          afterZoom();
+        }
+        return;
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+    if (g.moved && z.s > 1.01) afterZoom();
+  };
+  pane.addEventListener("pointerup", end);
+  pane.addEventListener("pointercancel", end);
+
+  // PC: Ctrl+휠(터치패드 두 손가락 벌리기 포함)로 자료만 확대·축소
+  pane.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey || !zoomTarget(pane)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      zoomAt(pane, zoomOf(pane).s * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      afterZoom();
+    },
+    { passive: false }
+  );
+}
+
 function startIdleTimer() {
   // 마우스를 움직이지 않으면 조작 버튼 숨김 (메모·자료 창이 열려 있을 땐 유지)
   const stage = $("stage");
@@ -1069,7 +1336,7 @@ function startIdleTimer() {
     stage.classList.remove("idle");
     clearTimeout(t);
     t = setTimeout(() => {
-      if (!V.memo && $("docPanel").hidden) stage.classList.add("idle");
+      if (!V.memo && $("docPanel").hidden && !$("menuWrap").classList.contains("open")) stage.classList.add("idle");
     }, 3000);
   };
   ["mousemove", "touchstart", "keydown", "pointerdown"].forEach((ev) => stage.addEventListener(ev, wake));
@@ -1235,7 +1502,31 @@ $("noteBtn").onclick = () => {
 $("noteText").oninput = saveNote;
 $("savePngBtn").onclick = saveMemoPng;
 $("inkCloseBtn").onclick = () => setMemo(false);
-$("fsBtn").onclick = () => toggleFullscreen($("stage"), $("remoteVideo"));
+$("fsBtn").onclick = () => setFull(!V.full);
+$("fullExit").onclick = () => setFull(false);
+document.addEventListener("fullscreenchange", onFullscreenChange);
+document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+$("menuBtn").onclick = () => setMenu(!$("menuWrap").classList.contains("open"));
+$("menuSideBtn").onclick = () => setMenuSide(!$("stage").classList.contains("menu-left"));
+// 메뉴 항목을 누르면 목록을 닫는다 (반응 이모지는 여러 번 누를 수 있게 열어 둠)
+$("viewerControls").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b && !b.classList.contains("react") && b.id !== "menuSideBtn") setMenu(false);
+});
+// 메뉴 바깥을 누르면 닫기
+$("stage").addEventListener("pointerdown", (e) => !e.target.closest("#menuWrap") && setMenu(false), true);
+$("ePrev").onclick = () => viewerPage(-1);
+$("eNext").onclick = () => viewerPage(1);
+document.querySelectorAll(".zoom-reset").forEach((b) => {
+  b.onclick = () => {
+    const pane = b.closest(".pane");
+    resetZoom(pane);
+    pane === $("sidePane") ? renderSide() : renderMain();
+  };
+});
+setMenuSide(lsGet("menuSide") === "left");
+matchMedia("(pointer: coarse)").addEventListener?.("change", updateLayout);
+updateLayout();
 $("leaveBtn").onclick = () => {
   leaveRoom();
   location.href = HOME_URL;
@@ -1243,6 +1534,7 @@ $("leaveBtn").onclick = () => {
 $("unmuteBtn").onclick = () => {
   $("remoteVideo").muted = false;
   $("unmuteBtn").hidden = true;
+  $("menuBtn").classList.remove("dot");
 };
 document.querySelectorAll(".react").forEach((b) => {
   b.onclick = () => {
@@ -1251,8 +1543,11 @@ document.querySelectorAll(".react").forEach((b) => {
     setTimeout(() => (b.disabled = false), 800);
   };
 });
-enableSwipe($("vDocWrap"), viewerPage);
-enableSwipe($("sDocWrap"), sidePage);
+// 손가락: 두 손가락 벌려 확대·한 손가락 이동·두 번 탭 확대 / 확대 안 했을 땐 화면 어디서든 좌우로 밀어 넘기기
+enableTouchView($("mainPane"), V.ink, viewerPage, () => renderMain());
+enableTouchView($("sidePane"), V.inkSide, sidePage, () => renderSide());
+// iPad Safari: 페이지 전체가 확대되는 기본 제스처 막기 (자료만 확대)
+["gesturestart", "gesturechange"].forEach((t) => $("stage").addEventListener(t, (e) => e.preventDefault(), { passive: false }));
 // PC: 마우스 휠로 페이지 넘기기
 enableWheel($("mainPane"), (d) => (setActive("main"), viewDoc(V.view) && viewerPage(d)));
 enableWheel($("sidePane"), (d) => (setActive("side"), sidePage(d)));
