@@ -2,22 +2,23 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>발표 화면 공유</title>
-  <link rel="stylesheet" href="style.css">
+  <!-- 파일을 고친 뒤에는 ?v= 숫자를 올려야 휴대폰에 저장된 예전 파일 대신 새 파일을 받습니다 -->
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <!-- 홈 -->
   <section id="home" class="view">
     <div class="home-card">
       <h1>발표 화면 공유</h1>
-      <p class="sub">설치 없이 브라우저만으로 발표 화면을 실시간으로 보여 주세요.</p>
+      <p class="sub">설치 없이 브라우저만으로 발표 화면과 자료를 실시간으로 공유하세요.</p>
 
       <div class="panel">
         <h2>발표하기</h2>
         <input id="titleInput" type="text" maxlength="80" placeholder="발표 제목 (선택)">
-        <button id="startBtn" class="primary">화면 공유 시작</button>
-        <p class="hint">PowerPoint·PDF 창 또는 전체 화면을 고를 수 있습니다.</p>
+        <button id="startBtn" class="primary">발표 시작</button>
+        <p class="hint">PC 화면을 공유하거나 PDF·이미지 자료를 올려 발표할 수 있습니다.</p>
       </div>
 
       <div class="divider"><span>또는</span></div>
@@ -37,17 +38,21 @@
   <!-- 발표자 -->
   <section id="presenter" class="view" hidden>
     <header class="bar">
-      <div class="live"><span class="dot"></span>공유 중</div>
+      <div class="live"><span class="dot"></span>발표 중</div>
       <div class="bar-title" id="pTitle"></div>
+      <button id="pFsBtn" title="발표 화면을 전체 화면으로 (빔프로젝터용)">⛶ 전체 화면</button>
       <button id="endBtn" class="danger">발표 종료</button>
     </header>
     <main class="presenter-main">
-      <div class="preview-wrap">
-        <video id="localVideo" autoplay muted playsinline></video>
+      <div class="preview-wrap" id="pStage">
+        <video id="localVideo" autoplay muted playsinline hidden></video>
+        <div id="pDocWrap" class="page-wrap" hidden><canvas id="pDocCanvas"></canvas></div>
+        <div id="pEmpty" class="empty">오른쪽에서 <b>화면 공유</b>를 시작하거나<br><b>PDF·이미지 자료</b>를 추가하세요.</div>
         <div id="pausedBadge" class="badge" hidden>일시정지됨 — 시청자에게 화면이 멈춰 보입니다</div>
-        <div id="stoppedOverlay" class="overlay" hidden>
-          <p>화면 공유가 중지되었습니다.</p>
-          <button id="reshareBtn" class="primary">화면 다시 선택</button>
+        <div id="pNav" class="page-nav" hidden>
+          <button id="pPrev" aria-label="이전 페이지">‹</button>
+          <span id="pPage"></span>
+          <button id="pNext" aria-label="다음 페이지">›</button>
         </div>
         <div id="reactions" class="reactions"></div>
       </div>
@@ -58,10 +63,30 @@
           <button id="copyLinkBtn">시청 링크 복사</button>
           <div id="shareUrl" class="share-url"></div>
         </div>
-        <div class="controls">
-          <button id="switchBtn">공유 화면 바꾸기</button>
-          <button id="pauseBtn">일시정지</button>
+
+        <div class="section">
+          <div class="label">발표 화면 선택 <span class="muted-s">— 누르면 시청자 화면이 바뀝니다</span></div>
+          <ul id="sourceList" class="source-list"></ul>
+          <div class="controls">
+            <button id="shareBtn">🖥 화면 공유</button>
+            <button id="addDocBtn">📄 자료 추가</button>
+          </div>
+          <input id="docInput" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
+          <div id="screenOpts" class="controls" hidden>
+            <button id="pauseBtn">일시정지</button>
+            <select id="qualitySel" title="화면 공유 화질">
+              <option value="sharp">선명도 우선 (슬라이드)</option>
+              <option value="smooth">부드러움 우선 (영상)</option>
+            </select>
+          </div>
         </div>
+
+        <div class="section">
+          <div class="label">시청자 화면 제어</div>
+          <label class="check"><input id="allowFree" type="checkbox" checked> 시청자가 자료를 자유롭게 넘겨 보기 허용</label>
+          <button id="forceBtn" class="wide">모두 지금 발표 화면으로 맞추기</button>
+        </div>
+
         <div class="viewers">
           <div class="label">시청자 <span id="viewerCount">0</span>명</div>
           <ul id="viewerList"></ul>
@@ -73,24 +98,72 @@
   <!-- 시청자 -->
   <section id="viewer" class="view" hidden>
     <div id="stage" class="stage">
-      <video id="remoteVideo" autoplay muted playsinline></video>
-      <div id="viewerStatus" class="overlay"><p>발표자 화면에 연결하는 중…</p></div>
-      <div class="viewer-top">
-        <span id="vTitle"></span>
+      <video id="remoteVideo" autoplay muted playsinline hidden></video>
+      <div id="vDocWrap" class="page-wrap" hidden>
+        <canvas id="vDocCanvas"></canvas>
+        <canvas id="inkCanvas" class="ink"></canvas>
       </div>
+      <div id="vEmpty" class="empty" hidden></div>
+      <div id="viewerStatus" class="overlay"><p>발표자 화면에 연결하는 중…</p></div>
+
+      <div class="viewer-top">
+        <span id="vTitle" class="v-title"></span>
+        <span id="followBadge" class="follow-badge">● 발표 따라가는 중</span>
+        <button id="backBtn" class="primary small" hidden>발표 화면으로 돌아가기</button>
+      </div>
+
+      <div id="vNav" class="page-nav viewer-nav" hidden>
+        <button id="vPrev" aria-label="이전 페이지">‹</button>
+        <span id="vPage"></span>
+        <button id="vNext" aria-label="다음 페이지">›</button>
+      </div>
+
+      <!-- 메모 도구 -->
+      <div id="inkBar" class="ink-bar" hidden>
+        <button class="swatch active" data-color="#e5484d" style="--c:#e5484d" aria-label="빨간 펜"></button>
+        <button class="swatch" data-color="#2f6bff" style="--c:#2f6bff" aria-label="파란 펜"></button>
+        <button class="swatch" data-color="#111111" style="--c:#111" aria-label="검은 펜"></button>
+        <button class="swatch hl" data-color="#ffd400" data-hl="1" style="--c:#ffd400" aria-label="형광펜"></button>
+        <span class="sep"></span>
+        <button id="undoBtn" title="되돌리기">↶</button>
+        <button id="clearBtn" title="이 페이지 메모 모두 지우기">🗑</button>
+        <button id="noteBtn" title="이 페이지 글 메모">📝</button>
+        <button id="savePngBtn" title="메모 포함 이미지로 저장">💾</button>
+        <button id="inkCloseBtn" title="메모 끝내기">완료</button>
+      </div>
+      <div id="notePanel" class="note-panel" hidden>
+        <div class="label">이 페이지 메모 <span class="muted-s">(이 기기에만 저장)</span></div>
+        <textarea id="noteText" rows="5" placeholder="메모를 입력하세요"></textarea>
+      </div>
+
+      <!-- 자료 목록 -->
+      <div id="docPanel" class="doc-panel" hidden>
+        <div class="panel-head">
+          <strong>자료</strong>
+          <button id="docPanelClose" class="small">닫기</button>
+        </div>
+        <ul id="docList" class="doc-list"></ul>
+        <div class="label caps-label">내 캡처 <span class="muted-s">(화면 공유 중 ✏️메모를 누르면 저장)</span></div>
+        <ul id="capList" class="doc-list"></ul>
+      </div>
+
       <div class="viewer-controls">
-        <button id="unmuteBtn" hidden>🔊 소리 켜기</button>
+        <button id="unmuteBtn" hidden>🔊<span class="lbl"> 소리 켜기</span></button>
         <button class="react" data-emoji="👍">👍</button>
         <button class="react" data-emoji="👏">👏</button>
         <button class="react" data-emoji="❓">❓</button>
-        <button id="fsBtn">⛶ 전체 화면</button>
+        <button id="memoBtn">✏️<span class="lbl"> 메모</span></button>
+        <button id="docsBtn">📄<span class="lbl"> 자료</span><span id="docCount" class="count" hidden></span></button>
+        <button id="fsBtn">⛶<span class="lbl"> 전체 화면</span></button>
         <button id="leaveBtn">나가기</button>
       </div>
     </div>
   </section>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=3"></script>
+  <script src="docs.js?v=3"></script>
+  <script src="ink.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

@@ -13,4 +13,11 @@ window.APP_CONFIG = {
   // 폴링 간격(ms). 너무 짧으면 GAS 실행 한도에 걸릴 수 있습니다.
   presenterPollMs: 2000,
   viewerPollMs: 1500,
+
+  // 화면 공유 화질. 같은 회의실(같은 네트워크) 기준 8Mbps.
+  // 인터넷 너머 시청자가 많다면 2_500_000 정도로 낮추세요.
+  screenMaxBitrate: 8_000_000,
+  // 화면 공유 코덱. VP9가 글자에 가장 선명함.
+  // 발표자 화면의 시청자 목록에 "CPU 제한"이 보이면 "H264"로 바꾸세요.
+  preferredCodec: "VP9",
 };
